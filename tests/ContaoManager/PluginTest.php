@@ -41,9 +41,21 @@ class PluginTest extends ContaoTestCase
         /** @var array $bundles */
         $bundles = $plugin->getBundles(new DelegatingParser());
 
+        $expectedLoadAfter = [
+            ContaoCoreBundle::class,
+            \Contao\NewsBundle\ContaoNewsBundle::class,
+            \Contao\CalendarBundle\ContaoCalendarBundle::class,
+            \Contao\FaqBundle\ContaoFaqBundle::class,
+            \Contao\NewsletterBundle\ContaoNewsletterBundle::class,
+        ];
+
+        if (class_exists(\Terminal42\NotificationCenterBundle\Terminal42NotificationCenterBundle::class)) {
+            $expectedLoadAfter[] = \Terminal42\NotificationCenterBundle\Terminal42NotificationCenterBundle::class;
+        }
+
         $this->assertCount(1, $bundles);
         $this->assertInstanceOf(BundleConfig::class, $bundles[0]);
         $this->assertSame(DiversworldContaoEditorialWorkflow::class, $bundles[0]->getName());
-        $this->assertSame([ContaoCoreBundle::class], $bundles[0]->getLoadAfter());
+        $this->assertEqualsCanonicalizing($expectedLoadAfter, $bundles[0]->getLoadAfter());
     }
 }

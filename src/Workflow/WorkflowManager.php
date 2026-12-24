@@ -162,7 +162,11 @@ class WorkflowManager
 
         usort($records, static fn(array $a, array $b): int => [$b['tstamp'], $b['id']] <=> [$a['tstamp'], $a['id']]);
 
-        return array_slice($records, 0, $limit);
+        if ($limit > 0) {
+            return array_slice($records, 0, $limit);
+        }
+
+        return $records;
     }
 
     public function hasWorkflowPermission(string $role): bool

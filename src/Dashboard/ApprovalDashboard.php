@@ -2,17 +2,22 @@
 
 namespace Diversworld\ContaoEditorialWorkflow\Dashboard;
 
-use Contao\StringUtil;
-use Contao\Message;
+use Contao\CoreBundle\Csrf\ContaoCsrfTokenManager;
 use Contao\CoreBundle\Exception\ResponseException;
-use Doctrine\DBAL\Connection;
+use Contao\CoreBundle\Pagination\Pagination;
+use Contao\CoreBundle\Pagination\PaginationConfig;
+use Contao\CoreBundle\Pagination\PaginationFactoryInterface;
+use Contao\CoreBundle\Pagination\PaginationInterface;
+use Contao\Message;
+use Contao\StringUtil;
 use Diversworld\ContaoEditorialWorkflow\Workflow\WorkflowManager;
 use Diversworld\ContaoEditorialWorkflow\Workflow\WorkflowStatus;
+use Doctrine\DBAL\Connection;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\Routing\RouterInterface;
-use Contao\CoreBundle\Csrf\ContaoCsrfTokenManager;
 use Symfony\Component\Security\Csrf\CsrfToken;
+use Twig\Environment as TwigEnvironment;
 
 class ApprovalDashboard
 {
@@ -24,6 +29,8 @@ class ApprovalDashboard
         private readonly Connection $db,
         private readonly array $enabledTables,
         private readonly string $csrfTokenName,
+        private readonly ?PaginationFactoryInterface $paginationFactory = null,
+        private readonly ?TwigEnvironment            $twig = null,
     )
     {
     }
@@ -68,22 +75,20 @@ class ApprovalDashboard
         $records = [];
 
         if ($this->workflowManager->canReview()) {
-            $records = $this->workflowManager->getPendingReviewRecords($compact ? 10 : 100);
+            $records = $this->workflowManager->getPendingReviewRecords(0);
         }
 
         if ($this->workflowManager->canPublish()) {
-            $approvedRecords = $this->getApprovedRecords($compact ? 10 : 100);
+            $approvedRecords = $this->getApprovedRecords(0);
             $records = array_merge($records, $approvedRecords);
 
             // Re-sort by tstamp
             usort($records, static fn(array $a, array $b): int => [$b['tstamp'], $b['id']] <=> [$a['tstamp'], $a['id']]);
-
-            if ($compact && count($records) > 10) {
-                $records = array_slice($records, 0, 10);
-            }
         }
 
-        if ($records === []) {
+        $total = count($records);
+
+        if ($total === 0) {
             return sprintf(
                 '<div id="tl_editorial_workflow_approvals" class="tl_listing_container"><h2>%s</h2><p>%s</p></div>',
                 $this->escape($this->getLabel('headline')),
@@ -91,9 +96,25 @@ class ApprovalDashboard
             );
         }
 
+        $perPage = $compact ? 10 : 30;
+
+        $request = $this->requestStack->getCurrentRequest();
+        $paginationConfig = (new PaginationConfig('page_ew', $total, $perPage))
+            ->withIgnoreOutOfBounds();
+
+        if ($request !== null) {
+            $paginationConfig = $paginationConfig->withRequest($request);
+        }
+
+        $pagination = $this->paginationFactory !== null
+            ? $this->paginationFactory->create($paginationConfig)
+            : new Pagination($paginationConfig);
+
+        $currentPageRecords = $pagination->getItemsForPage($records);
+
         $rows = '';
 
-        foreach ($records as $record) {
+        foreach ($currentPageRecords as $record) {
             $rows .= sprintf(
                 '<tr><td>%s</td><td>%d</td><td>%s</td><td>%s</td><td class="tl_right_nowrap">%s%s</td></tr>',
                 $this->escape($this->getTableLabel($record['table'])),
@@ -105,13 +126,17 @@ class ApprovalDashboard
             );
         }
 
+        $paginationHtml = $this->renderPagination($pagination, $total, $perPage);
+        $headline = sprintf('%s (%d)', $this->getLabel('headline'), $total);
+
         return sprintf(
-            '<div id="tl_editorial_workflow_approvals" class="tl_listing_container"><h2>%s</h2><table class="tl_listing with-border with-padding"><thead><tr><th>%s</th><th>ID</th><th>%s</th><th>%s</th><th></th></tr></thead><tbody>%s</tbody></table></div>',
-            $this->escape($this->getLabel('headline')),
+            '<div id="tl_editorial_workflow_approvals" class="tl_listing_container"><h2>%s</h2><table class="tl_listing with-border with-padding"><thead><tr><th>%s</th><th>ID</th><th>%s</th><th>%s</th><th></th></tr></thead><tbody>%s</tbody></table>%s</div>',
+            $this->escape($headline),
             $this->escape($this->getLabel('table')),
             $this->escape($this->getLabel('record')),
             $this->escape($this->getLabel('date')),
-            $rows
+            $rows,
+            $paginationHtml
         );
     }
 
@@ -213,7 +238,7 @@ class ApprovalDashboard
         return $table;
     }
 
-    private function getApprovedRecords(int $limit): array
+    private function getApprovedRecords(int $limit = 0): array
     {
         $records = [];
 
@@ -249,7 +274,102 @@ class ApprovalDashboard
             }
         }
 
+        usort($records, static fn(array $a, array $b): int => [$b['tstamp'], $b['id']] <=> [$a['tstamp'], $a['id']]);
+
+        if ($limit > 0) {
+            return array_slice($records, 0, $limit);
+        }
+
         return $records;
+    }
+
+    private function renderPagination(PaginationInterface $pagination, int $total, int $limit): string
+    {
+        if ($pagination->getPageCount() <= 1) {
+            return '';
+        }
+
+        if ($this->twig !== null) {
+            try {
+                return $this->twig->render('@Contao/backend/component/_pagination.html.twig', [
+                    'pagination' => $pagination,
+                    'total' => $total,
+                    'limit' => $limit,
+                ]);
+            } catch (\Throwable) {
+                // Fallback to PHP rendering if Twig template rendering fails
+            }
+        }
+
+        return $this->renderFallbackPagination($pagination);
+    }
+
+    private function renderFallbackPagination(PaginationInterface $pagination): string
+    {
+        if ($pagination->getPageCount() <= 1) {
+            return '';
+        }
+
+        $links = '';
+
+        if ($first = $pagination->getFirst()) {
+            $links .= sprintf(
+                '<li class="first"><a href="%s" class="first">%s</a></li>',
+                $this->escape($pagination->getUrlForPage($first)),
+                $this->escape($GLOBALS['TL_LANG']['MSC']['first'] ?? 'First')
+            );
+        }
+
+        if ($prev = $pagination->getPrevious()) {
+            $links .= sprintf(
+                '<li class="previous"><a href="%s" class="previous">%s</a></li>',
+                $this->escape($pagination->getUrlForPage($prev)),
+                $this->escape($GLOBALS['TL_LANG']['MSC']['previous'] ?? 'Previous')
+            );
+        }
+
+        foreach ($pagination->getPages() as $page) {
+            if ($page === $pagination->getCurrent()) {
+                $links .= sprintf('<li><strong class="active" aria-current="page">%d</strong></li>', $page);
+            } else {
+                $links .= sprintf(
+                    '<li><a href="%s" class="link" aria-label="%s">%d</a></li>',
+                    $this->escape($pagination->getUrlForPage($page)),
+                    $this->escape(sprintf($GLOBALS['TL_LANG']['MSC']['goToPage'] ?? 'Go to page %d', $page)),
+                    $page
+                );
+            }
+        }
+
+        if ($next = $pagination->getNext()) {
+            $links .= sprintf(
+                '<li class="next"><a href="%s" class="next">%s</a></li>',
+                $this->escape($pagination->getUrlForPage($next)),
+                $this->escape($GLOBALS['TL_LANG']['MSC']['next'] ?? 'Next')
+            );
+        }
+
+        if ($last = $pagination->getLast()) {
+            $links .= sprintf(
+                '<li class="last"><a href="%s" class="last">%s</a></li>',
+                $this->escape($pagination->getUrlForPage($last)),
+                $this->escape($GLOBALS['TL_LANG']['MSC']['last'] ?? 'Last')
+            );
+        }
+
+        $totalPagesText = sprintf(
+            $GLOBALS['TL_LANG']['MSC']['totalPages'] ?? 'Page %d of %d',
+            $pagination->getCurrent(),
+            $pagination->getPageCount()
+        );
+
+        return sprintf(
+            '<nav class="tl_pagination tl_pagination-%s" role="navigation" aria-label="%s"><p>%s</p><ul>%s</ul></nav>',
+            $this->escape($pagination->getQueryParameterName()),
+            $this->escape($GLOBALS['TL_LANG']['MSC']['pagination'] ?? 'Pagination'),
+            $this->escape($totalPagesText),
+            $links
+        );
     }
 
     private function getLabel(string $key): string

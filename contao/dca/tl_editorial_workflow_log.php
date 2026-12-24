@@ -25,11 +25,12 @@ $GLOBALS['TL_DCA']['tl_editorial_workflow_log'] = [
             'mode' => DataContainer::MODE_SORTABLE,
             'fields' => array('tstamp', 'id'),
             'panelLayout' => 'search,filter,sort,limit',
-            'defaultSearchField' => 'text'
+            'defaultSearchField' => 'comment'
         ),
         'label' => array
         (
             'fields' => array('id'),
+            'format' => '%s',
             'showColumns' => false,
         ),
         'global_operations' => array
@@ -53,6 +54,9 @@ $GLOBALS['TL_DCA']['tl_editorial_workflow_log'] = [
         ],
         'tstamp' => [
             'label' => &$GLOBALS['TL_LANG']['tl_editorial_workflow_log']['tstamp'],
+            'filter' => true,
+            'sorting' => true,
+            'flag' => DataContainer::SORT_DAY_DESC,
             'eval' => ['rgxp' => 'dateline'],
             'sql' => "int(10) unsigned NOT NULL default 0",
         ],
@@ -112,43 +116,3 @@ $GLOBALS['TL_DCA']['tl_editorial_workflow_log'] = [
         ],
     ],
 ];
-
-class tl_editorial_workflow_log extends Backend
-{
-    /**
-     * Colorize the log entries depending on their category
-     *
-     * @param array $row
-     * @param string $label
-     *
-     * @return string
-     */
-    public function colorize($row, $label)
-    {
-        $class = 'ellipsis';
-        switch ($row['action']) {
-            case 'CONFIGURATION':
-            case 'REPOSITORY':
-                $class .= ' tl_blue';
-                break;
-
-            case 'CRON':
-                $class .= ' tl_green';
-                break;
-
-            case 'ERROR':
-                $class .= ' tl_red';
-                break;
-
-            default:
-                if (isset($GLOBALS['TL_HOOKS']['colorizeLogEntries']) && is_array($GLOBALS['TL_HOOKS']['colorizeLogEntries'])) {
-                    foreach ($GLOBALS['TL_HOOKS']['colorizeLogEntries'] as $callback) {
-                        $label = System::importStatic($callback[0])->{$callback[1]}($row, $label, $class);
-                    }
-                }
-                break;
-        }
-
-        return '<div class="' . $class . '">' . $label . '</div>';
-    }
-}
