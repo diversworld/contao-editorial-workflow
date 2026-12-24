@@ -53,7 +53,7 @@ class WorkflowLogListenerTest extends ContaoTestCase
         ];
 
         $result = $this->listener->onLabel($row, '', $this->dc, []);
-        $html = \is_object($result) && property_exists($result, 'htmlLabel') ? $result->htmlLabel : (string) $result;
+        $html = \is_object($result) && property_exists($result, 'htmlLabel') ? $result->htmlLabel : (string)$result;
 
         if (class_exists('Contao\CoreBundle\DataContainer\RecordLabel')) {
             $this->assertInstanceOf('Contao\CoreBundle\DataContainer\RecordLabel', $result);
@@ -80,7 +80,7 @@ class WorkflowLogListenerTest extends ContaoTestCase
         ];
 
         $result = $this->listener->onLabel($row, '', $this->dc, []);
-        $html = \is_object($result) && property_exists($result, 'htmlLabel') ? $result->htmlLabel : (string) $result;
+        $html = \is_object($result) && property_exists($result, 'htmlLabel') ? $result->htmlLabel : (string)$result;
 
         if (class_exists('Contao\CoreBundle\DataContainer\RecordLabel')) {
             $this->assertInstanceOf('Contao\CoreBundle\DataContainer\RecordLabel', $result);
