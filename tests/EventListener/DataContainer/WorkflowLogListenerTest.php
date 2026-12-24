@@ -52,7 +52,13 @@ class WorkflowLogListenerTest extends ContaoTestCase
             'comment' => '',
         ];
 
-        $html = $this->listener->onLabel($row, '', $this->dc, []);
+        $result = $this->listener->onLabel($row, '', $this->dc, []);
+        $html = \is_object($result) && property_exists($result, 'htmlLabel') ? $result->htmlLabel : (string) $result;
+
+        if (class_exists('Contao\CoreBundle\DataContainer\RecordLabel')) {
+            $this->assertInstanceOf('Contao\CoreBundle\DataContainer\RecordLabel', $result);
+            $this->assertNotNull($result->htmlLabel);
+        }
 
         $this->assertStringNotContainsString('tl_content_left', $html);
         $this->assertStringNotContainsString('style=', $html);
@@ -73,7 +79,13 @@ class WorkflowLogListenerTest extends ContaoTestCase
             'comment' => 'Bitte freigeben.',
         ];
 
-        $html = $this->listener->onLabel($row, '', $this->dc, []);
+        $result = $this->listener->onLabel($row, '', $this->dc, []);
+        $html = \is_object($result) && property_exists($result, 'htmlLabel') ? $result->htmlLabel : (string) $result;
+
+        if (class_exists('Contao\CoreBundle\DataContainer\RecordLabel')) {
+            $this->assertInstanceOf('Contao\CoreBundle\DataContainer\RecordLabel', $result);
+            $this->assertNotNull($result->htmlLabel);
+        }
 
         $this->assertStringContainsString('Bitte freigeben.', $html);
         $this->assertStringContainsString('Entwurf' === $row['from_status'] ? 'Entwurf' : 'In Prüfung', $html);

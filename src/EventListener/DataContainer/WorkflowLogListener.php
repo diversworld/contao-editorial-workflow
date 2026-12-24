@@ -23,7 +23,7 @@ use Contao\System;
 class WorkflowLogListener
 {
     #[AsCallback(table: 'tl_editorial_workflow_log', target: 'list.label.label')]
-    public function onLabel($row, $label, DataContainer $dc, $args): string
+    public function onLabel(array $row, mixed $label, DataContainer $dc, mixed $args): mixed
     {
         $statusRef = $GLOBALS['TL_LANG']['MSC']['workflow_status_ref'] ?? [];
 
@@ -33,7 +33,7 @@ class WorkflowLogListener
         $fromLabel = $statusRef[$fromStatus] ?? $fromStatus;
         $toLabel = $statusRef[$toStatus] ?? $toStatus;
 
-        $date = Date::parse($GLOBALS['TL_CONFIG']['datimFormat'] ?? 'd.m.Y H:i', (int)($row['tstamp'] ?? 0));
+        $date = Date::parse($GLOBALS['TL_CONFIG']['datimFormat'] ?? 'd.m.Y H:i', (int) ($row['tstamp'] ?? 0));
         $user = '';
 
         if (!empty($row['user_id'])) {
@@ -48,18 +48,34 @@ class WorkflowLogListener
 
         $html = sprintf(
             '<span class="tl_gray">[%s]</span> %s <span class="tl_gray">[%s]</span>%s<br>%s &rarr; %s',
-            StringUtil::specialchars((string)($row['id'] ?? '-')),
+            StringUtil::specialchars((string) ($row['id'] ?? '-')),
             StringUtil::specialchars($date),
-            StringUtil::specialchars((string)($row['ptable'] ?? '-')),
+            StringUtil::specialchars((string) ($row['ptable'] ?? '-')),
             $user !== '' ? sprintf(' <span class="tl_gray">%s</span>', StringUtil::specialchars($user)) : '',
-            StringUtil::specialchars((string)$fromLabel),
-            StringUtil::specialchars((string)$toLabel)
+            StringUtil::specialchars((string) $fromLabel),
+            StringUtil::specialchars((string) $toLabel)
         );
 
         if (!empty($row['comment'])) {
-            $html .= sprintf('<br><span class="tl_gray">%s</span>', nl2br(StringUtil::specialchars((string)$row['comment'])));
+            $html .= sprintf('<br><span class="tl_gray">%s</span>', nl2br(StringUtil::specialchars((string) $row['comment'])));
         }
 
-        return $html;
+        $recordLabelClass = 'Contao\CoreBundle\DataContainer\RecordLabel';
+
+        if (!class_exists($recordLabelClass)) {
+            return $html;
+        }
+
+        if (method_exists($recordLabelClass, 'fromHtml')) {
+            return $recordLabelClass::fromHtml($html);
+        }
+
+        $plain = trim(strip_tags(str_replace(['<br>', '<br/>', '<br />', '&rarr;'], ["\n", "\n", "\n", '→'], $html)));
+        $recordLabel = new $recordLabelClass($plain);
+        if (property_exists($recordLabel, 'htmlLabel')) {
+            $recordLabel->htmlLabel = $html;
+        }
+
+        return $recordLabel;
     }
 }
